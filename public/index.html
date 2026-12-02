@@ -7104,53 +7104,50 @@
         }
 
         function calculateDraftPicks(rosterId, totalRosters, tradedPicks, allTeams) {
-            const picks = [];
-            const picksToRemove = new Set();
-            const picksToAdd = [];
-            
-            // First, check which picks this team has traded away
+            // Sleeper's traded_picks lists the CURRENT owner of every pick that has
+            // ever changed hands — including picks traded away and later traded back
+            // (roster_id === owner_id). Build one "who owns it now" map, letting later
+            // entries (commissioner custom picks, appended after Sleeper's) override.
+            const me = Number(rosterId);
+            const ownerOf = new Map(); // "season|originalRoster" -> current owner roster id
             tradedPicks.forEach(trade => {
-                if (trade.round !== 1) return; // Only round 1
-                
-                if (trade.roster_id === rosterId) {
-                    // This team traded away this pick
-                    picksToRemove.add(`${trade.season}`);
-                }
-                
-                if (trade.owner_id === rosterId && trade.roster_id !== rosterId) {
-                    // This team acquired this pick
-                    const originalTeam = allTeams.find(t => t.rosterId === trade.roster_id);
-                    const teamLabel = originalTeam ? originalTeam.name : `Team ${trade.roster_id}`;
-                    
-                    picksToAdd.push({
-                        year: trade.season,
-                        round: 1,
-                        originalOwner: trade.roster_id,
-                        currentOwner: trade.owner_id,
-                        label: `${trade.season} Pick (${teamLabel})`,
-                        isOwn: false
-                    });
-                }
+                if (Number(trade.round) !== 1) return; // Only round 1
+                ownerOf.set(`${Number(trade.season)}|${Number(trade.roster_id)}`, Number(trade.owner_id));
             });
-            
-            // Add own picks for 2027-2029 (only if not traded away)
+
+            const picks = [];
+
+            // Own picks for 2027-2029, unless someone else currently holds them
             for (let year = 2027; year < 2030; year++) {
-                if (!picksToRemove.has(`${year}`)) {
+                const key = `${year}|${me}`;
+                if (!ownerOf.has(key) || ownerOf.get(key) === me) {
                     picks.push({
                         year: year,
                         round: 1,
-                        originalOwner: rosterId,
-                        currentOwner: rosterId,
+                        originalOwner: me,
+                        currentOwner: me,
                         label: `${year} Pick`,
                         isOwn: true
                     });
                 }
             }
-            
-            // Add acquired picks
-            picks.push(...picksToAdd);
-            
-            // Sort by year
+
+            // Picks acquired from other teams
+            ownerOf.forEach((owner, key) => {
+                const [season, original] = key.split('|').map(Number);
+                if (owner !== me || original === me) return;
+                const originalTeam = allTeams.find(t => Number(t.rosterId) === original);
+                const teamLabel = originalTeam ? originalTeam.name : `Team ${original}`;
+                picks.push({
+                    year: season,
+                    round: 1,
+                    originalOwner: original,
+                    currentOwner: me,
+                    label: `${season} Pick (${teamLabel})`,
+                    isOwn: false
+                });
+            });
+
             return picks.sort((a, b) => a.year - b.year);
         }
 
